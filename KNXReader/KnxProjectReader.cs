@@ -28,7 +28,7 @@ public static class KnxProjectReader
                 using var stream = entry.Open();
                 var document = XDocument.Load(stream);
                 var elements = document.Descendants().ToList();
-                if (elements.Any(e => IsTopologyElement(e.Name.LocalName)))
+                if (elements.Any(e => e.Name.LocalName == "Topology"))
                 {
                     selectedDocument = document;
                     break;
@@ -42,52 +42,69 @@ public static class KnxProjectReader
         if (selectedDocument is null)
             throw new InvalidDataException("In der Projektdatei wurde keine KNX-Topologie gefunden.");
 
-        var parentLookup = selectedDocument.Descendants()
-            .SelectMany(parent => parent.Elements().Select(child => (Child: child, Parent: parent)))
-            .ToDictionary(pair => pair.Child, pair => pair.Parent);
+        var topology = selectedDocument.Descendants()
+            .FirstOrDefault(e => e.Name.LocalName == "Topology");
+        if (topology is null)
+            throw new InvalidDataException("In der Projektdatei wurde kein Topologie-Bereich gefunden.");
 
-        var topologyElements = selectedDocument.Descendants()
-            .Where(e => IsTopologyElement(e.Name.LocalName))
+        var areas = topology.Elements()
+            .Where(e => e.Name.LocalName == "Area")
             .ToList();
+        if (areas.Count == 0)
+            throw new InvalidDataException("Die Topologie enthalt keine Bereiche.");
 
-        var idByElement = topologyElements
-            .Select((element, index) => new { Element = element, Id = GetElementId(element, index) })
-            .ToDictionary(item => item.Element, item => item.Id);
+        var areaCount = areas.Count;
+        var areaSpacing = 260;
+        var startX = Math.Max(120, 815 - (areaCount - 1) * areaSpacing / 2);
 
-        var areaElements = topologyElements
-            .Where(e => e.Name.LocalName.Equals("Area", StringComparison.OrdinalIgnoreCase))
-            .ToList();
-        var lineElements = topologyElements
-            .Where(e => e.Name.LocalName.Equals("Line", StringComparison.OrdinalIgnoreCase))
-            .ToList();
-        var deviceElements = topologyElements
-            .Where(e => IsDeviceElement(e.Name.LocalName))
-            .ToList();
-
-        var areas = areaElements.Any() ? areaElements : lineElements.Take(1).ToList();
-        var lines = lineElements.Where(e => !areas.Contains(e)).ToList();
-        var devices = deviceElements;
-
-        if (areas.Any())
-            LayoutNodes(graph, areas, "Area", 0);
-        if (lines.Any())
-            LayoutNodes(graph, lines, "Line", 1);
-        if (devices.Any())
-            LayoutNodes(graph, devices, "Device", 2);
-
-        if (!areas.Any() && !lines.Any() && !devices.Any())
-            throw new InvalidDataException("Die Topologie enthalt keine Bereiche, Linien oder Teilnehmer.");
-
-        foreach (var element in topologyElements)
+        for (var areaIndex = 0; areaIndex < areas.Count; areaIndex++)
         {
-            if (!idByElement.TryGetValue(element, out var targetId))
-                continue;
+            var area = areas[areaIndex];
+            var areaAddress = GetAttribute(area, "Address");
+            var areaId = GetElementId(area, areaIndex);
+            var areaName = GetName(area);
+            var areaX = startX + areaIndex * areaSpacing;
+            var areaNode = graph.AddNode(areaId, areaName, areaAddress, "Area", areaX, 100);
 
-            if (parentLookup.TryGetValue(element, out var parent))
+            var lines = area.Elements()
+                .Where(e => e.Name.LocalName == "Line")
+                .ToList();
+
+            for (var lineIndex = 0; lineIndex < lines.Count; lineIndex++)
             {
-                var parentElement = FindTopologyParent(parent);
-                if (parentElement is not null && idByElement.TryGetValue(parentElement, out var sourceId))
-                    graph.AddConnection(sourceId, targetId);
+                var line = lines[lineIndex];
+                var lineAddress = GetAttribute(line, "Address");
+                var lineId = GetElementId(line, lineIndex);
+                var lineName = GetName(line);
+                var lineAddressText = string.IsNullOrEmpty(areaAddress)
+                    ? lineAddress
+                    : $"{areaAddress}.{lineAddress}";
+                var lineX = areaX + (lineIndex - (lines.Count - 1) / 2.0) * 210;
+                var lineNode = graph.AddNode(lineId, lineName, lineAddressText, "Line", lineX, 340);
+                graph.AddConnection(areaNode.Id, lineNode.Id);
+
+                var devices = line.Elements()
+                    .Where(e => e.Name.LocalName == "DeviceInstance")
+                    .ToList();
+                var deviceColumns = Math.Max(1, Math.Min(6, devices.Count));
+                for (var deviceIndex = 0; deviceIndex < devices.Count; deviceIndex++)
+                {
+                    var device = devices[deviceIndex];
+                    var deviceAddress = GetAttribute(device, "Address");
+                    var deviceId = GetElementId(device, deviceIndex);
+                    var deviceName = GetName(device);
+                    if (deviceName == "DeviceInstance" || string.IsNullOrWhiteSpace(deviceName))
+                        deviceName = $"Teilnehmer {deviceAddress}";
+
+                    var column = deviceIndex % deviceColumns;
+                    var deviceRow = deviceIndex / deviceColumns;
+                    var rowCount = Math.Min(deviceColumns, devices.Count - deviceRow * deviceColumns);
+                    var deviceX = lineX - (rowCount - 1) * 190 / 2 + column * 190;
+                    var deviceY = 580 + deviceRow * 180;
+                    var address = $"{areaAddress}.{lineAddress}.{deviceAddress}";
+                    var deviceNode = graph.AddNode(deviceId, deviceName, address, "Device", deviceX, deviceY);
+                    graph.AddConnection(lineNode.Id, deviceNode.Id);
+                }
             }
         }
 
@@ -95,56 +112,6 @@ public static class KnxProjectReader
             throw new InvalidDataException("Die Topologie enthalt keine auslesbaren Knoten.");
 
         return graph;
-    }
-
-    private static void LayoutNodes(
-        TopologyGraph graph,
-        List<XElement> elements,
-        string type,
-        int row)
-    {
-        var count = elements.Count;
-        var columns = type == "Device" ? 8 : 1;
-        if (type == "Line")
-            columns = Math.Min(count, 6);
-
-        for (var index = 0; index < count; index++)
-        {
-            var element = elements[index];
-            var id = GetElementId(element, index);
-            var name = GetName(element);
-            var address = GetAddress(element);
-            var column = index % columns;
-            var gridRow = index / columns;
-            var columnCount = Math.Min(columns, count - gridRow * columns);
-            var x = 815 - (columnCount - 1) * 220 / 2 + column * 220;
-            var y = 120 + (row + gridRow) * 220;
-            graph.AddNode(id, name, address, type, x, y);
-        }
-    }
-
-    private static XElement? FindTopologyParent(XElement element)
-    {
-        var current = element;
-        while (current.Parent is not null)
-        {
-            current = current.Parent;
-            if (IsTopologyElement(current.Name.LocalName))
-                return current;
-        }
-        return null;
-    }
-
-    private static bool IsTopologyElement(string name)
-    {
-        return name.Equals("Area", StringComparison.OrdinalIgnoreCase)
-            || name.Equals("Line", StringComparison.OrdinalIgnoreCase)
-            || IsDeviceElement(name);
-    }
-
-    private static bool IsDeviceElement(string name)
-    {
-        return name.Equals("DeviceInstance", StringComparison.OrdinalIgnoreCase);
     }
 
     private static string GetElementId(XElement element, int index)
@@ -160,28 +127,20 @@ public static class KnxProjectReader
 
     private static string GetName(XElement element)
     {
-        foreach (var attribute in element.Attributes())
+        foreach (var name in new[] { "Name", "Description", "Comment" })
         {
-            if (attribute.Name.LocalName.Equals("Name", StringComparison.OrdinalIgnoreCase)
-                || attribute.Name.LocalName.Equals("NameText", StringComparison.OrdinalIgnoreCase)
-                || attribute.Name.LocalName.Equals("Description", StringComparison.OrdinalIgnoreCase))
-                return attribute.Value;
+            var value = GetAttribute(element, name);
+            if (!string.IsNullOrWhiteSpace(value))
+                return value.Replace("\r", " ").Replace("\n", " ").Trim();
         }
-        var childName = element.Elements().FirstOrDefault(e =>
-            e.Name.LocalName.Equals("Name", StringComparison.OrdinalIgnoreCase));
-        return childName?.Value
-            ?? element.Name.LocalName;
+        return element.Name.LocalName;
     }
 
-    private static string GetAddress(XElement element)
+    private static string GetAttribute(XElement element, string name)
     {
-        foreach (var name in new[] { "IndividualAddress", "Address", "MulticastAddress", "MediumType" })
-        {
-            var value = element.Attributes().FirstOrDefault(a =>
-                a.Name.LocalName.Equals(name, StringComparison.OrdinalIgnoreCase))?.Value;
-            if (!string.IsNullOrWhiteSpace(value))
-                return value;
-        }
-        return "";
+        return element.Attributes()
+            .FirstOrDefault(a => a.Name.LocalName.Equals(name, StringComparison.OrdinalIgnoreCase))
+            ?.Value
+            ?? "";
     }
 }
