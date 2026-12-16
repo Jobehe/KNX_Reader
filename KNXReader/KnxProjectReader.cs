@@ -62,9 +62,10 @@ public static class KnxProjectReader
             var area = areas[areaIndex];
             var areaAddress = GetAttribute(area, "Address");
             var areaId = GetElementId(area, areaIndex);
-            var areaName = GetName(area);
+            var areaName = "Bereichslinie";
             var areaX = startX + areaIndex * areaSpacing;
-            var areaNode = graph.AddNode(areaId, areaName, areaAddress, "Area", areaX, 100);
+            var areaAddressText = $"{areaAddress}.x.x";
+            var areaNode = graph.AddNode(areaId, areaName, areaAddressText, "Area", areaX, 100);
 
             var lines = area.Elements()
                 .Where(e => e.Name.LocalName == "Line")

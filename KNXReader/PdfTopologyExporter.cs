@@ -63,6 +63,17 @@ public static class PdfTopologyExporter
             var x = X(node.X);
             var y = Y(node.Y);
 
+            if (node.Type == "Area")
+            {
+                var lineY = y + 24 * scale;
+                var lineStart = x - 180 * scale;
+                var lineEnd = x + 180 * scale;
+                svg.Append($"<line x1=\"{F(lineStart)}\" y1=\"{F(lineY)}\" x2=\"{F(lineEnd)}\" y2=\"{F(lineY)}\" stroke=\"#374B5F\" stroke-width=\"5\"/>");
+                svg.Append($"<rect x=\"{F(x - 105 * scale)}\" y=\"{F(y + 6 * scale)}\" width=\"{F(210 * scale)}\" height=\"{F(36 * scale)}\" fill=\"white\"/>");
+                svg.Append($"<text x=\"{F(x)}\" y=\"{F(y + 30 * scale)}\" fill=\"#374B5F\" font-family=\"Arial\" font-size=\"14\" font-weight=\"bold\" text-anchor=\"middle\">Bereichslinie {Escape(node.Address)}</text>");
+                continue;
+            }
+
             if (node.Type == "Line")
             {
                 var lineY = y + 24 * scale;
@@ -70,7 +81,10 @@ public static class PdfTopologyExporter
                 var lineEnd = x + 95 * scale;
                 svg.Append($"<line x1=\"{F(lineStart)}\" y1=\"{F(lineY)}\" x2=\"{F(lineEnd)}\" y2=\"{F(lineY)}\" stroke=\"#586A7E\" stroke-width=\"4\"/>");
                 svg.Append($"<rect x=\"{F(x - 75 * scale)}\" y=\"{F(y + 6 * scale)}\" width=\"{F(150 * scale)}\" height=\"{F(36 * scale)}\" fill=\"white\"/>");
-                svg.Append($"<text x=\"{F(x)}\" y=\"{F(y + 30 * scale)}\" fill=\"#374B5F\" font-family=\"Arial\" font-size=\"13\" text-anchor=\"middle\">{Escape($"Linie {node.Address}")}</text>");
+                var lineLabel = node.Name.Equals("Hauptlinie", StringComparison.OrdinalIgnoreCase)
+                    ? $"Hauptlinie {node.Address}.x"
+                    : $"Linie {node.Address}.x";
+                svg.Append($"<text x=\"{F(x)}\" y=\"{F(y + 30 * scale)}\" fill=\"#374B5F\" font-family=\"Arial\" font-size=\"13\" text-anchor=\"middle\">{Escape(lineLabel)}</text>");
                 continue;
             }
 
