@@ -102,6 +102,35 @@ public partial class MainWindow : Window
 
         foreach (var node in _graph.Nodes)
         {
+            if (node.Type == "Line")
+            {
+                var line = new Line
+                {
+                    X1 = node.X - 95,
+                    X2 = node.X + 95,
+                    Y1 = node.Y + 24,
+                    Y2 = node.Y + 24,
+                    Stroke = new SolidColorBrush(Color.FromRgb(88, 106, 126)),
+                    StrokeThickness = 4
+                };
+                Canvas.SetLeft(line, 0);
+                Canvas.SetTop(line, 0);
+                TopologyCanvas.Children.Add(line);
+
+                var label = new TextBlock
+                {
+                    Text = $"Linie {node.Address}",
+                    FontSize = 13,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = new SolidColorBrush(Color.FromRgb(55, 75, 95)),
+                    Background = Brushes.White
+                };
+                Canvas.SetLeft(label, node.X - 70);
+                Canvas.SetTop(label, node.Y + 10);
+                TopologyCanvas.Children.Add(label);
+                continue;
+            }
+
             var border = new Border
             {
                 Width = 170,
