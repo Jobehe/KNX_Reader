@@ -8,6 +8,9 @@ public sealed class TopologyNode
     public required string Type { get; init; }
     public double X { get; set; }
     public double Y { get; set; }
+    public double Width { get; set; }
+    public double Height { get; set; }
+    public bool IsSchematic { get; set; }
 }
 
 public sealed class TopologyConnection
@@ -20,8 +23,19 @@ public sealed class TopologyGraph
 {
     public List<TopologyNode> Nodes { get; } = new();
     public List<TopologyConnection> Connections { get; } = new();
+    public double Width { get; set; } = 1800;
+    public double Height { get; set; } = 1000;
 
-    public TopologyNode AddNode(string id, string name, string address, string type, double x, double y)
+    public TopologyNode AddNode(
+        string id,
+        string name,
+        string address,
+        string type,
+        double x,
+        double y,
+        double width = 0,
+        double height = 0,
+        bool isSchematic = false)
     {
         var node = new TopologyNode
         {
@@ -30,7 +44,10 @@ public sealed class TopologyGraph
             Address = address,
             Type = type,
             X = x,
-            Y = y
+            Y = y,
+            Width = width,
+            Height = height,
+            IsSchematic = isSchematic
         };
         Nodes.Add(node);
         return node;
